@@ -802,7 +802,7 @@ select:focus, input:focus { border-color: var(--navy); }
     <div class="table-card">
       <div class="table-wrap">
         <table>
-          <thead><tr><th>#</th><th>Título</th><th>Autor</th><th>Dewey</th><th>Préstamos</th><th>Estado</th></tr></thead>
+          <thead><tr><th>#</th><th>Título</th><th>Autor</th><th>Dewey</th><th style="text-align:right">Ejemplares</th><th>Préstamos</th><th>Estado</th></tr></thead>
           <tbody id="topTitulosBody"></tbody>
         </table>
       </div>
@@ -2363,18 +2363,40 @@ function updateCircKPIs(ind, prest) {
   `;
 }
 
+/* Agrupa filas por-copia en registros por TÍTULO (mismo criterio que
+   groupDescartePorTitulo: normalizeTitulo, con fallback a topografico
+   cuando no hay título), sumando préstamos y contando ejemplares. */
+function groupColPorTitulo(copiasRows) {
+  const groups = {};
+  const order = [];
+  for (const r of copiasRows) {
+    const key = normalizeTitulo(r.titulo) || `__sin_titulo_${r.topografico || order.length}`;
+    if (!groups[key]) { groups[key] = []; order.push(key); }
+    groups[key].push(r);
+  }
+  return order.map(key => {
+    const copies = groups[key];
+    const base = copies.find(c => c.titulo) || copies[0];
+    const prestamos = copies.reduce((s, c) => s + (parseInt(c.prestamos) || 0), 0);
+    const dewey = [...new Set(copies.map(c => c.dewey).filter(Boolean))][0] || null;
+    return { titulo: base.titulo, autor: base.autor, dewey, ejemplares: copies.length, prestamos };
+  });
+}
+
 function renderTopTitulos() {
   const col=state.colData.length?state.colData:generateDemoCol();
-  const data=col.filter(r=>parseInt(r.prestamos)>0).sort((a,b)=>(parseInt(b.prestamos)||0)-(parseInt(a.prestamos)||0)).slice(0,20);
+  const agrupado=groupColPorTitulo(col);
+  const data=agrupado.filter(r=>r.prestamos>0).sort((a,b)=>b.prestamos-a.prestamos).slice(0,20);
   const body=document.getElementById('topTitulosBody');
   body.innerHTML=data.map((r,i)=>{
-    const prest=parseInt(r.prestamos)||0;
+    const prest=r.prestamos;
     const badge=prest>10?'badge-green':prest>3?'badge-blue':'badge-yellow';
     return `<tr>
       <td><strong style="color:var(--gold)">${i+1}</strong></td>
       <td style="max-width:260px;white-space:normal">${r.titulo||'—'}</td>
       <td style="color:var(--text-muted)">${r.autor||'—'}</td>
       <td><span style="font-family:'JetBrains Mono',monospace;font-size:12px">${r.dewey||'—'}</span></td>
+      <td style="text-align:right">${r.ejemplares}</td>
       <td><strong>${prest.toLocaleString()}</strong></td>
       <td><span class="kpi-badge ${badge}">${prest>10?'Alta demanda':prest>3?'Medio':'Bajo'}</span></td>
     </tr>`;
