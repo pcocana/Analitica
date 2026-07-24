@@ -2363,21 +2363,35 @@ function updateCircKPIs(ind, prest) {
   `;
 }
 
-/* Agrupa filas por-copia en registros por TÍTULO (mismo criterio que
-   groupDescartePorTitulo: normalizeTitulo, con fallback a topografico
-   cuando no hay título), sumando préstamos y contando ejemplares. */
-function groupColPorTitulo(copiasRows) {
+/* Agrupa las copias por SIGNATURA EXACTA (mismo criterio que el
+   Analizador de Colección) y cuenta los préstamos contando filas del
+   archivo de transacciones (state.prestData) que calzan esa signatura
+   exacta — cada fila = 1 uso (préstamo o renovación), no se usa el
+   contador ya agregado que trae el archivo de Colección. */
+function buildSigLoansMap(prestData) {
+  const sigMap = {};
+  for (const p of prestData) {
+    const sig = String(p.topografico || '').trim();
+    if (!sig) continue;
+    sigMap[sig] = (sigMap[sig] || 0) + 1; // 1 fila = 1 uso
+  }
+  return sigMap;
+}
+
+function groupColPorSignatura(copiasRows, sigLoansMap) {
   const groups = {};
   const order = [];
   for (const r of copiasRows) {
-    const key = normalizeTitulo(r.titulo) || `__sin_titulo_${r.topografico || order.length}`;
+    const sig = String(r.topografico || '').trim();
+    const key = sig || `__sin_signatura_${order.length}`;
     if (!groups[key]) { groups[key] = []; order.push(key); }
     groups[key].push(r);
   }
   return order.map(key => {
     const copies = groups[key];
     const base = copies.find(c => c.titulo) || copies[0];
-    const prestamos = copies.reduce((s, c) => s + (parseInt(c.prestamos) || 0), 0);
+    const sig = String(base.topografico || '').trim();
+    const prestamos = sigLoansMap[sig] || 0; // conteo por transacciones, no suma de columna prestamos
     const dewey = [...new Set(copies.map(c => c.dewey).filter(Boolean))][0] || null;
     return { titulo: base.titulo, autor: base.autor, dewey, ejemplares: copies.length, prestamos };
   });
@@ -2385,7 +2399,9 @@ function groupColPorTitulo(copiasRows) {
 
 function renderTopTitulos() {
   const col=state.colData.length?state.colData:generateDemoCol();
-  const agrupado=groupColPorTitulo(col);
+  const prest=state.prestData.length?state.prestData:generateDemoPrest();
+  const sigLoansMap=buildSigLoansMap(prest);
+  const agrupado=groupColPorSignatura(col, sigLoansMap);
   const data=agrupado.filter(r=>r.prestamos>0).sort((a,b)=>b.prestamos-a.prestamos).slice(0,20);
   const body=document.getElementById('topTitulosBody');
   body.innerHTML=data.map((r,i)=>{
